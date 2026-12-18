@@ -68,7 +68,11 @@ POST /v1/premium/clip            # $5 via x402 -> one premium clip`}</pre>
         <ol style={{ fontSize: 17, paddingLeft: 20, marginBottom: 0 }}>
           <li>Your agent pays $5 and gets an API key tied to its wallet.</li>
           <li>It posts a prompt — UGC, product, or testimonial template.</li>
-          <li>We queue, render, and deliver the finished file. Failures refund.</li>
+          <li>
+            We queue, render, and deliver the finished file. Files are kept
+            for <strong>24 hours</strong>, then deleted — we are not a
+            storage product, so download promptly. Failures refund.
+          </li>
           <li>Balance low? The agent buys another pack. That loop is the product.</li>
         </ol>
       </section>
@@ -84,9 +88,11 @@ POST /v1/premium/clip            # $5 via x402 -> one premium clip`}</pre>
         <p>
           Terms: credits expire 12 months after purchase and are not
           refundable for cash; failed generations refund credits
-          automatically. You receive finished output files for your own
-          commercial use, subject to the underlying model terms. Do not
-          generate content you do not have the rights to use.
+          automatically. Finished files are kept for 24 hours, then
+          deleted — we are not a storage product, so download promptly.
+          You receive finished output files for your own commercial use,
+          subject to the underlying model terms. Do not generate content
+          you do not have the rights to use.
         </p>
       </footer>
     </main>

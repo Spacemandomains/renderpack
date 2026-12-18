@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PACK, serviceOrigin } from "./agent-config";
 import {
+  cleanupExpiredFiles,
+  FILE_RETENTION_HOURS,
   getJob,
   holdCredits,
   newJobId,
   refundCredits,
   saveJob,
+  storeJobFile,
   updateJob,
   type Job,
 } from "./db";
@@ -44,13 +47,27 @@ export function creditsFor(type: JobType): number {
 }
 
 export function jobView(job: Job) {
+  // Stored files are served by RenderPack for 24 hours; the raw upstream
+  // URL (expires ~1 hour) is only ever returned as a fallback if storing
+  // the file failed, and then with an explicit warning.
+  const stored = Boolean(job.file_expires_at);
   return {
     job_id: job.id,
     type: job.type,
     status: job.status,
     credits_charged: job.status === "failed" ? 0 : job.credits,
     refunded: job.refunded,
-    output_url: job.output_url,
+    output_url: stored
+      ? `${serviceOrigin()}/v1/jobs/${job.id}/file`
+      : job.output_url,
+    file_expires_at: job.file_expires_at,
+    file_retention_hours: FILE_RETENTION_HOURS,
+    ...(job.status === "succeeded" && !stored && job.output_url
+      ? {
+          warning:
+            "output_url is a temporary upstream link that expires within ~1 hour; download immediately.",
+        }
+      : {}),
     error: job.error,
     status_url: `${serviceOrigin()}/v1/jobs/${job.id}`,
     created_at: job.created_at,
@@ -69,6 +86,7 @@ export async function createJob(opts: {
   aspectRatio: string;
   wallet: string | null;
 }): Promise<{ job: Job; balance: number | null } | { error: NextResponse }> {
+  await cleanupExpiredFiles(); // opportunistic 24h-retention sweep
   const credits = creditsFor(opts.type);
   const id = newJobId();
   let balance: number | null = null;
@@ -115,13 +133,49 @@ export async function createJob(opts: {
     error: null,
     refunded: false,
     created_at: new Date().toISOString(),
+    file_content_type: null,
+    file_expires_at: null,
   };
   await saveJob(job);
   return { job, balance };
 }
 
+/**
+ * Download a finished file from the upstream URL and store it in Neon
+ * (24h retention). Upstream URLs expire after ~1 hour, so this copy is
+ * what buyers actually download. Throws on any failure; caller falls
+ * back to the upstream URL. Premium and credit jobs share this path.
+ */
+async function downloadAndStore(job: Job, upstreamUrl: string): Promise<{
+  contentType: string;
+  expiresAt: string;
+}> {
+  const res = await fetch(upstreamUrl, {
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`file download failed (${res.status})`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (!bytes.length) throw new Error("file download was empty");
+  if (bytes.length > 50 * 1024 * 1024) {
+    throw new Error(`file too large to store (${bytes.length} bytes)`);
+  }
+  const headerType = (res.headers.get("content-type") ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const contentType =
+    headerType.startsWith("video/") || headerType.startsWith("image/")
+      ? headerType
+      : job.type === "image"
+        ? "image/jpeg"
+        : "video/mp4";
+  const expiresAt = await storeJobFile(job.id, bytes, contentType);
+  return { contentType, expiresAt };
+}
+
 /** Poll upstream once and settle the job (refund on failure, exactly once). */
 export async function refreshJob(job: Job): Promise<Job> {
+  await cleanupExpiredFiles(); // opportunistic 24h-retention sweep
   if (job.status !== "processing" || !job.prediction_id) return job;
   let state;
   try {
@@ -131,8 +185,33 @@ export async function refreshJob(job: Job): Promise<Job> {
   }
   if (state.status === "processing") return job;
   if (state.status === "succeeded") {
-    await updateJob(job.id, { status: "succeeded", output_url: state.outputUrl });
-    return { ...job, status: "succeeded", output_url: state.outputUrl };
+    // Copy the file into Neon before marking success. If storing fails,
+    // the job still succeeds with the upstream URL as a ~1h fallback —
+    // never lose a paid job, never refund a succeeded one.
+    let stored: { contentType: string; expiresAt: string } | null = null;
+    if (state.outputUrl) {
+      try {
+        stored = await downloadAndStore(job, state.outputUrl);
+      } catch (err) {
+        console.error(
+          `renderpack: storing finished file failed for ${job.id}; ` +
+            `falling back to upstream URL`,
+          err,
+        );
+      }
+    }
+    const fileUrl = `${serviceOrigin()}/v1/jobs/${job.id}/file`;
+    await updateJob(job.id, {
+      status: "succeeded",
+      output_url: stored ? fileUrl : state.outputUrl,
+    });
+    return {
+      ...job,
+      status: "succeeded",
+      output_url: stored ? fileUrl : state.outputUrl,
+      file_content_type: stored?.contentType ?? null,
+      file_expires_at: stored?.expiresAt ?? null,
+    };
   }
   // Failed: refund held credits exactly once (guarded by refunded flag).
   const fresh = (await getJob(job.id)) ?? job;

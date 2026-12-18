@@ -35,7 +35,7 @@ export async function purchaseHandler(request: NextRequest) {
         balance: `GET ${serviceOrigin()}/v1/balance`,
       },
       terms:
-        "Credits expire 12 months after purchase. Failed generations refund credits automatically. You receive finished output files for your own commercial use.",
+        "Credits expire 12 months after purchase. Failed generations refund credits automatically. You receive finished output files for your own commercial use. Finished files are kept for 24 hours, then deleted — we are not a storage product, so download promptly (file_expires_at on each job).",
     });
   } catch (err) {
     return fail(`purchase could not be recorded; not charged (${String(err)})`);

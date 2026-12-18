@@ -36,7 +36,13 @@ export interface Job {
   error: string | null;
   refunded: boolean;
   created_at: string;
+  /** Set when the finished file is stored in Neon (24h retention). */
+  file_content_type: string | null;
+  file_expires_at: string | null;
 }
+
+/** Finished files are kept 24 hours, then deleted. Not a storage product. */
+export const FILE_RETENTION_HOURS = 24;
 
 type Sql = NeonQueryFunction<false, false>;
 let sqlPromise: Promise<Sql | null> | null = null;
@@ -71,6 +77,16 @@ async function getSql(): Promise<Sql | null> {
         refunded BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+      // Finished-file storage (Dec 18, 2026): upstream output URLs expire
+      // after ~1 hour, so completed files are copied into Neon and served
+      // by RenderPack for 24 hours, then deleted. We are not storage.
+      await sql`ALTER TABLE renderpack_jobs
+        ADD COLUMN IF NOT EXISTS file_data BYTEA NULL,
+        ADD COLUMN IF NOT EXISTS file_content_type TEXT NULL,
+        ADD COLUMN IF NOT EXISTS file_stored_at TIMESTAMPTZ NULL,
+        ADD COLUMN IF NOT EXISTS file_expires_at TIMESTAMPTZ NULL`;
+      await sql`CREATE INDEX IF NOT EXISTS renderpack_jobs_file_expires_idx
+        ON renderpack_jobs (file_expires_at) WHERE file_data IS NOT NULL`;
       await sql`CREATE TABLE IF NOT EXISTS renderpack_ledger (
         id BIGSERIAL PRIMARY KEY,
         wallet TEXT NOT NULL,
@@ -108,6 +124,10 @@ function keyHash(key: string): string {
 const memAccounts = new Map<string, Account & { hash: string }>();
 const memPurchases = new Set<string>();
 const memJobs = new Map<string, Job>();
+const memFiles = new Map<
+  string,
+  { bytes: Buffer; contentType: string; expiresAt: string }
+>();
 
 function expiryFromNow(): string {
   const d = new Date();
@@ -264,8 +284,12 @@ export async function saveJob(job: Job): Promise<void> {
 export async function getJob(id: string): Promise<Job | null> {
   const sql = await getSql();
   if (!sql) return memJobs.get(id) ?? null;
+  // Explicit columns: never pull file_data (bytea) on a status poll.
   const rows = (await sql`
-    SELECT * FROM renderpack_jobs WHERE id = ${id}`) as Array<
+    SELECT id, wallet, type, prompt, aspect_ratio, status, credits,
+           prediction_id, output_url, error, refunded, created_at,
+           file_content_type, file_expires_at
+    FROM renderpack_jobs WHERE id = ${id}`) as Array<
     Record<string, unknown>
   >;
   if (!rows.length) return null;
@@ -307,5 +331,127 @@ function rowToJob(r: Record<string, unknown>): Job {
     error: (r.error as string | null) ?? null,
     refunded: Boolean(r.refunded),
     created_at: new Date(r.created_at as string).toISOString(),
+    file_content_type: (r.file_content_type as string | null) ?? null,
+    file_expires_at: r.file_expires_at
+      ? new Date(r.file_expires_at as string).toISOString()
+      : null,
   };
+}
+
+// ---- Finished-file storage (24h retention, then deleted) ------------------
+
+/**
+ * Store a finished file's bytes on the job row. Returns the expiry
+ * timestamp (stored_at + FILE_RETENTION_HOURS). ttlHours is overridable
+ * only so tests can simulate an already-expired file.
+ */
+export async function storeJobFile(
+  id: string,
+  bytes: Buffer,
+  contentType: string,
+  ttlHours: number = FILE_RETENTION_HOURS,
+): Promise<string> {
+  const expiresAt = new Date(Date.now() + ttlHours * 3600_000).toISOString();
+  const sql = await getSql();
+  if (!sql) {
+    memFiles.set(id, { bytes, contentType, expiresAt });
+    const j = memJobs.get(id);
+    if (j) {
+      j.file_content_type = contentType;
+      j.file_expires_at = expiresAt;
+    }
+    return expiresAt;
+  }
+  // Hex encode/decode avoids driver-specific bytea parameter handling.
+  await sql`
+    UPDATE renderpack_jobs SET
+      file_data = decode(${bytes.toString("hex")}, 'hex'),
+      file_content_type = ${contentType},
+      file_stored_at = now(),
+      file_expires_at = ${expiresAt},
+      updated_at = now()
+    WHERE id = ${id}`;
+  return expiresAt;
+}
+
+export type JobFileResult =
+  | { state: "ok"; bytes: Buffer; contentType: string; expiresAt: string }
+  | { state: "expired"; expiresAt: string }
+  | { state: "missing" };
+
+/**
+ * Fetch a stored file. Lazy expiry enforcement: an expired file's bytes
+ * are deleted on access and reported as expired (route returns 410).
+ */
+export async function getJobFile(id: string): Promise<JobFileResult> {
+  const sql = await getSql();
+  if (!sql) {
+    const f = memFiles.get(id);
+    if (!f) {
+      const j = memJobs.get(id);
+      return j?.file_expires_at
+        ? { state: "expired", expiresAt: j.file_expires_at }
+        : { state: "missing" };
+    }
+    if (Date.parse(f.expiresAt) <= Date.now()) {
+      memFiles.delete(id);
+      return { state: "expired", expiresAt: f.expiresAt };
+    }
+    return {
+      state: "ok",
+      bytes: f.bytes,
+      contentType: f.contentType,
+      expiresAt: f.expiresAt,
+    };
+  }
+  const rows = (await sql`
+    SELECT encode(file_data, 'hex') AS file_hex, file_content_type,
+           file_expires_at
+    FROM renderpack_jobs WHERE id = ${id}`) as Array<
+    Record<string, unknown>
+  >;
+  if (!rows.length) return { state: "missing" };
+  const r = rows[0];
+  const expiresAt = r.file_expires_at
+    ? new Date(r.file_expires_at as string).toISOString()
+    : null;
+  if (!r.file_hex) {
+    // Bytes already cleaned up but expiry recorded: it existed and is gone.
+    return expiresAt
+      ? { state: "expired", expiresAt }
+      : { state: "missing" };
+  }
+  if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
+    await sql`UPDATE renderpack_jobs SET file_data = NULL WHERE id = ${id}`;
+    return { state: "expired", expiresAt };
+  }
+  return {
+    state: "ok",
+    bytes: Buffer.from(r.file_hex as string, "hex"),
+    contentType: String(r.file_content_type ?? "application/octet-stream"),
+    expiresAt: expiresAt ?? new Date().toISOString(),
+  };
+}
+
+/**
+ * Opportunistic cleanup: delete bytes of every expired file. Called on
+ * job creation and polling; cheap thanks to the partial index. Never
+ * throws into the request path.
+ */
+export async function cleanupExpiredFiles(): Promise<void> {
+  try {
+    const sql = await getSql();
+    if (!sql) {
+      const now = Date.now();
+      for (const [id, f] of memFiles) {
+        if (Date.parse(f.expiresAt) <= now) memFiles.delete(id);
+      }
+      return;
+    }
+    await sql`
+      UPDATE renderpack_jobs SET file_data = NULL
+      WHERE file_data IS NOT NULL AND file_expires_at < now()`;
+  } catch (err) {
+    console.error("renderpack: expired-file cleanup failed", err);
+  }
 }

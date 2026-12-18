@@ -43,14 +43,15 @@ export async function GET() {
     };
   }
   paths["/v1/jobs"] = { post: { operationId: "createJob", summary: "Create a clip (40 credits) or image (1 credit) job", security: [{ apiKey: [] }], responses: { "200": { description: "Job created; poll status_url." }, "402": { description: "Insufficient credits; buy a pack." } } } };
-  paths["/v1/jobs/{id}"] = { get: { operationId: "getJob", summary: "Poll job status and output_url", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Job state." } } } };
+  paths["/v1/jobs/{id}"] = { get: { operationId: "getJob", summary: "Poll job status and output_url", description: "On success output_url points to /v1/jobs/{id}/file on this origin. Finished files are kept 24 hours from completion (see file_expires_at), then deleted — RenderPack is not a storage product. Download promptly. The unguessable job id is the credential; treat status/file URLs as secrets.", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Job state, including output_url and file_expires_at." }, "404": { description: "Job not found." } } } };
+  paths["/v1/jobs/{id}/file"] = { get: { operationId: "getJobFile", summary: "Download the finished file (kept 24 hours)", description: "Serves the finished MP4/image from RenderPack storage. Files are deleted 24 hours after completion; download into your own storage promptly. No API key needed — the unguessable job id is the credential (premium buyers have no key).", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "The finished file (video/mp4 or image/*).", content: { "video/mp4": {}, "image/jpeg": {}, "image/png": {} } }, "404": { description: "Job not found, not finished yet, or no stored file." }, "410": { description: "File expired (24h retention) and was deleted. Create a new job to regenerate." } } } };
   paths["/v1/balance"] = { get: { operationId: "getBalance", summary: "Credit balance and expiry", security: [{ apiKey: [] }], responses: { "200": { description: "Balance." } } } };
   return NextResponse.json({
     openapi: "3.1.0",
     info: {
       title: BRAND.name,
       version: "1.0.0",
-      description: BRAND.tagline,
+      description: `${BRAND.tagline} Finished files are kept for 24 hours, then deleted — download promptly; RenderPack is not a storage product.`,
       contact: { name: BRAND.name, url: `${origin}/` },
     },
     servers: [{ url: origin }],

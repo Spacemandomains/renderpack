@@ -10,6 +10,8 @@ A 10-second clip with audio costs ${PACK.clipCredits} credits (five clips per pa
 An image costs ${PACK.imageCredits} credit (200 images per pack, $0.025/image). Mix freely.
 Premium: one 10-second 720p clip for $5 flat, no credits needed.
 Failed generations refund credits automatically. Credits expire 12 months after purchase.
+Finished files are kept for 24 hours, then deleted — we are not a storage
+product. Download promptly; file_expires_at tells you the deadline.
 
 ## Buy credits
 POST ${origin}/v1/credits/purchase
@@ -27,14 +29,20 @@ Returns job_id and status_url.
 
 ## Poll for the finished file
 GET ${origin}/v1/jobs/<job_id>
-status: processing | succeeded (output_url is the finished MP4/PNG) | failed (credits refunded).
+status: processing | succeeded | failed (credits refunded).
+On success, output_url is ${origin}/v1/jobs/<job_id>/file — the finished
+MP4/image, served by RenderPack. It expires 24 hours after completion
+(file_expires_at); after that it returns 410 Gone and the file is deleted.
+Download it into your own storage promptly. The job id in the URL is the
+credential — treat status and file URLs as secrets.
 
 ## Balance
 GET ${origin}/v1/balance with Authorization: Bearer <api_key>
 
 ## Premium clip (no credits)
 POST ${origin}/v1/premium/clip  {"prompt": "...", "aspect_ratio": "9:16"}
-$5 via x402. Returns job_id; poll the status URL. Never charged on failure.
+$5 via x402. Returns job_id; poll the status URL, then download
+output_url within 24 hours. Never charged on failure.
 
 ## Discovery
 OpenAPI: ${origin}/openapi.json
