@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@coinbase/x402": "^2.1.0",
+    "@x402/core": "^2.32.0",
+    "@x402/evm": "^2.32.0",
+    "@x402/extensions": "^2.32.0",
+    "@x402/next": "^2.32.0",
+    "next": "^16.4.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@neondatabase/serverless": "^1.0.1"
+  },
+  "description": "RenderPack \u2014 prepaid video + image credits for AI agents. $5 pack = five 10s clips or 200 images, paid in USDC on Base via x402.",
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": "26.x"
+  },
+  "name": "renderpack",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "start": "next start",
+    "validate": "node scripts/validate.mjs",
+    "submit": "node scripts/submit-directories.mjs"
+  },
+  "version": "1.0.0"
+}
