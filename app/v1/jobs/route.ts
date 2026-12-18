@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAccount } from "@/lib/auth";
-import { ASPECT_RATIOS, createJob, jobView, shapePrompt } from "@/lib/jobs";
+import { ASPECT_RATIOS_BY_TYPE, createJob, jobView, shapePrompt } from "@/lib/jobs";
 import { readJson } from "@/lib/x402";
 
 // POST /v1/jobs — spend credits. type: "clip" (40 credits, 10s with
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     );
   }
   const ratio =
-    typeof aspect_ratio === "string" && ASPECT_RATIOS.includes(aspect_ratio)
+    typeof aspect_ratio === "string" && ASPECT_RATIOS_BY_TYPE[type].includes(aspect_ratio)
       ? aspect_ratio
       : type === "clip"
         ? "9:16"

@@ -12,6 +12,14 @@ import {
 import { checkPrediction, startPrediction, type JobType } from "./replicate";
 
 export const ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
+// Per-model ratios (verified Dec 18, 2026): image model rejects 21:9
+// with 422; clip model accepts it. Unsupported ratios fall back to a
+// default instead of failing the job.
+export const ASPECT_RATIOS_BY_TYPE: Record<string, string[]> = {
+  clip: ASPECT_RATIOS,
+  premium: ASPECT_RATIOS,
+  image: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+};
 
 // Ad/UGC workflow templates: the buyer sends a plain prompt, we shape it
 // into a generation-ready brief. This templating + queue + delivery +
