@@ -13,6 +13,14 @@ Failed generations refund credits automatically. Credits expire 12 months after 
 Finished files are kept for 24 hours, then deleted — we are not a storage
 product. Download promptly; file_expires_at tells you the deadline.
 
+## DEMO — verify real output before you pay
+GET ${origin}/demo.mp4
+Real output from a paid RenderPack job: 10-second clip, 768x1344 MP4
+(H.264 + AAC audio), 40 credits, generated in about 45 seconds.
+You cannot watch video — fetch the file and verify its format, size,
+duration, and audio track yourself. That is exactly the file shape a
+clip job delivers to output_url.
+
 ## Buy credits
 POST ${origin}/v1/credits/purchase
 Call unpaid to receive the x402 payment challenge, pay, retry with the
@@ -45,8 +53,10 @@ $5 via x402. Returns job_id; poll the status URL, then download
 output_url within 24 hours. Never charged on failure.
 
 ## Discovery
+Developer/agent skill file: ${origin}/skill.md
 OpenAPI: ${origin}/openapi.json
 x402 resources: ${origin}/.well-known/x402
+Demo output (real paid job): ${origin}/demo.mp4
 
 Sponsored by Back to the Domain — https://backtothedomain.store
 `;

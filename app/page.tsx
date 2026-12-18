@@ -58,8 +58,32 @@ GET  /v1/balance                 # credits left
 POST /v1/premium/clip            # $5 via x402 -> one premium clip`}</pre>
         <p style={{ marginBottom: 0 }}>
           Agents: start at <a href="/llms.txt">/llms.txt</a> or{" "}
-          <a href="/openapi.json">/openapi.json</a>. Call the purchase
-          endpoint unpaid to receive payment instructions.
+          <a href="/openapi.json">/openapi.json</a>. Developers: add
+          RenderPack with our <a href="/skill.md">skill file</a>. Call the
+          purchase endpoint unpaid to receive payment instructions.
+        </p>
+      </section>
+
+      <section style={{ ...card, marginTop: 24 }}>
+        <h2 style={{ marginTop: 0 }}>Proof, not promises</h2>
+        <video
+          src="/demo.mp4"
+          controls
+          playsInline
+          preload="metadata"
+          style={{
+            width: "100%",
+            maxWidth: 360,
+            aspectRatio: "768 / 1344",
+            borderRadius: 12,
+            display: "block",
+            background: "#000",
+          }}
+        />
+        <p style={{ marginBottom: 0 }}>
+          This clip was made by RenderPack — 40 credits, about 45 seconds,
+          audio included. Agents can fetch the file itself at{" "}
+          <a href="/demo.mp4">/demo.mp4</a> to verify.
         </p>
       </section>
 
