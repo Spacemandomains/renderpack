@@ -29,7 +29,7 @@ export async function premiumHandler(request: NextRequest) {
     wallet: payer?.toLowerCase() ?? null,
   });
   if ("error" in result) return result.error;
-  await logPayment(request, "/v1/premium/clip", 5);
+  await logPayment(request, "renderpack/premium-clip", 5);
   return NextResponse.json(
     { ...jobView(result.job), poll_after_seconds: 20 },
     { status: 200 },

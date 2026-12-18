@@ -15,7 +15,7 @@ export async function purchaseHandler(request: NextRequest) {
   }
   try {
     const { account, apiKey, duplicate } = await creditPurchase(payer, nonce);
-    await logPayment(request, "/v1/credits/purchase", PACK.priceUsd);
+    if (!duplicate) await logPayment(request, "renderpack/credits-purchase", PACK.priceUsd);
     return NextResponse.json({
       api_key: apiKey,
       wallet: account.wallet,

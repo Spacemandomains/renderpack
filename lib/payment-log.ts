@@ -6,8 +6,10 @@ import type { NextRequest } from "next/server";
 // fetch can be killed when the function freezes after the response, so
 // callers await this — but it never blocks the paid response for more
 // than ~1.5s and never throws.
-const LOG_URL =
-  process.env.PAYMENT_LOG_URL ?? "https://coolafapp.vercel.app/api/payment-log";
+// Ledger lives with the agents dashboard (moved Dec 15, 2026 from
+// Cool AF). Hardcoded so a stale PAYMENT_LOG_URL env can never
+// silently route RenderPack sales to the old ledger.
+const LOG_URL = "https://wilfredleeagentslive.vercel.app/api/payment-log";
 const LOG_TIMEOUT_MS = 1500;
 
 export async function logPayment(
